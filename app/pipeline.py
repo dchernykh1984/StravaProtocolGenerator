@@ -702,7 +702,9 @@ def generate(
     """Run a live generation: roster, scrape stages, render, publish, and snapshot.
 
     The roster is always fetched fresh, so late registrations (and riders who never
-    registered but rode) still surface. Each segment's efforts accumulate in ``storage``
+    registered but rode) still surface; a run that could not get it publishes nothing,
+    or everyone would stand as not registered over the good protocols the site has.
+    Each segment's efforts accumulate in ``storage``
     (see ``app.store``), so results captured earlier survive Strava collapsing its
     leaderboard; without a ``storage`` the run is stateless (nothing persists).
     ``link_resolver`` turns any Strava "share from app" link in a registration into an
@@ -716,7 +718,8 @@ def generate(
         participants = roster.participants
         categories = [c.name for c in roster.categories]
     except SiteApiError as exc:
-        result.errors.append(f"roster fetch failed: {exc}")
+        result.errors.append(f"roster fetch failed, nothing is published: {exc}")
+        publish = False
 
     _resolve_links(participants, link_resolver, reload_links)
     result.errors.extend(duplicate_strava_id_warnings(participants))
