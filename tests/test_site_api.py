@@ -1,5 +1,6 @@
 """Tests for the cycling-site API client, driven by a fake network opener."""
 
+import http.client
 import io
 import json
 import urllib.error
@@ -173,3 +174,37 @@ def test_upload_live_stats_returns_count() -> None:
     body = json.loads(opener.requests[0].data)
     assert body["competition_token"] == "tok"
     assert body["stats"]["1"]["place"] == "1"
+
+
+@pytest.mark.parametrize(
+    "lost",
+    [
+        http.client.RemoteDisconnected("gone"),
+        TimeoutError("timed out"),
+        http.client.IncompleteRead(b"{"),
+    ],
+)
+def test_a_lost_upload_or_delete_is_told_not_raised_raw(tmp_path, lost) -> None:
+    # urllib leaves these unwrapped; _publish keeps only a SiteApiError on its output.
+    html = tmp_path / "prot.html"
+    html.write_text("<p>x</p>", encoding="utf-8")
+    client, _ = _client(lost)
+    with pytest.raises(SiteApiError, match="Connection error"):
+        client.upload_protocol("tok", "absolute", str(html))
+    with pytest.raises(SiteApiError, match="Connection error"):
+        client.delete_protocol("tok", "absolute")
+
+
+def test_a_refusal_whose_answer_is_cut_off_still_names_the_status(tmp_path) -> None:
+    class _Cut(io.BytesIO):
+        def read(self, *_: Any) -> bytes:
+            raise http.client.IncompleteRead(b'{"detail": "The ev')
+
+    html = tmp_path / "prot.html"
+    html.write_text("<p>x</p>", encoding="utf-8")
+    client, _ = _client(
+        urllib.error.HTTPError("u", 400, "Bad Request", {}, _Cut())  # type: ignore[arg-type]
+    )
+    with pytest.raises(SiteApiError, match=r"^HTTP 400: Bad Request$") as refused:
+        client.upload_protocol("tok", "absolute", str(html))
+    assert refused.value.status == 400
