@@ -7,6 +7,7 @@ default is ``urllib.request.urlopen``; tests pass a fake that returns canned res
 
 from __future__ import annotations
 
+import http.client
 import json
 import urllib.error
 import urllib.parse
@@ -85,6 +86,9 @@ class SiteApiClient:
             ) from exc
         except urllib.error.URLError as exc:
             raise SiteApiError(f"Connection error: {exc.reason}") from exc
+        except (OSError, http.client.HTTPException) as exc:
+            # A timeout, a dropped or a cut answer: urllib leaves them unwrapped.
+            raise SiteApiError(f"Connection error: {exc!r}") from exc
 
     def _post(self, url: str, data: bytes, content_type: str) -> int:
         request = urllib.request.Request(  # noqa: S310
@@ -102,6 +106,9 @@ class SiteApiClient:
             ) from exc
         except urllib.error.URLError as exc:
             raise SiteApiError(f"Connection error: {exc.reason}") from exc
+        except (OSError, http.client.HTTPException) as exc:
+            # A timeout, a dropped or a cut answer: urllib leaves them unwrapped.
+            raise SiteApiError(f"Connection error: {exc!r}") from exc
 
     def fetch_participants(self, token: str) -> ParticipantsResponse:
         """Download the registered roster and categories for a competition token."""
@@ -201,7 +208,7 @@ def _detail(exc: urllib.error.HTTPError) -> str:
     """The site's own reason for a refusal, when it gave one."""
     try:
         return str(json.loads(exc.read().decode("utf-8")).get("detail") or exc.reason)
-    except ValueError, AttributeError, TypeError, OSError:
+    except ValueError, AttributeError, TypeError, OSError, http.client.HTTPException:
         return str(exc.reason)
 
 
