@@ -457,13 +457,14 @@ def test_generate_no_publish_when_disabled() -> None:
     assert client.deletes == []
 
 
-def test_generate_records_roster_failure_and_continues() -> None:
+def test_without_the_roster_the_protocols_render_but_nothing_is_published() -> None:
     browser = _FakeLeaderboard({"seg1": _row("111", "Ivan Petrov", "5:00")})
     client = _FakeClient(_roster(), fail=True)
     written: dict[str, str] = {}
     result = generate(_config(), browser, client, writer=_capture_writer(written))
-    assert any("roster fetch failed" in e for e in result.errors)
-    # Without a roster everyone is unregistered, but protocols still render.
+    assert result.errors == ["roster fetch failed, nothing is published: boom"]
+    # Everyone is unregistered here: on the site it would replace a good protocol.
+    assert client.calls == []
     assert len(written) == 4
 
 

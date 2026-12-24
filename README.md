@@ -110,7 +110,8 @@ token), and configure the stages and the cup, then generate.
 ## How it works
 
 - **Roster** -- fetched from the site's `/api/v1/participants/` endpoint by token,
-  giving the registered riders and their categories.
+  giving the registered riders and their categories. A run that could not get it
+  publishes nothing and says so in the log: the site keeps the protocols it has.
 - **Scraping** -- each segment's leaderboard is read over Strava's JSON endpoint, page
   by page, for the chosen date-range window(s), gender, and filter cohort. In the
   `default` date-range mode the app picks the window(s) itself from the stage's date
