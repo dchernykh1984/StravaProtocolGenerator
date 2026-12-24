@@ -25,6 +25,7 @@ from app.config import (
     SegmentConfig,
     StageConfig,
 )
+from app.pipeline import _cup_paths, _stage_paths
 
 _app = QApplication.instance() or QApplication([])
 
@@ -450,6 +451,54 @@ def test_file_picker_browse_cancel_keeps_value(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr(mw.QFileDialog, "getSaveFileName", lambda *a, **k: ("", ""))
     picker._browse()
     assert picker.text() == "keep.html"
+
+
+def test_files_picked_inside_the_folder_go_along_with_its_copy(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The dialog answers with a whole path: kept so, the copy of the folder made for
+    the next event would write over this event's protocols."""
+    monkeypatch.chdir(tmp_path)
+    outside = str(tmp_path.parent / "gr.html")
+    kept = {
+        str(tmp_path / "output/race/gr.html"): ("output/race/gr.html", "race/gr.html"),
+        str(tmp_path / "gr.html"): ("gr.html", "../gr.html"),
+        outside: (outside, outside),
+    }
+    window = mw.MainWindow()
+    window.apply_config(AppConfig(output_dir="output", cup=CupConfig()))
+    for picked, (template, protocol) in kept.items():
+        for dialog in ("getSaveFileName", "getOpenFileName"):
+            monkeypatch.setattr(mw.QFileDialog, dialog, lambda *a, p=picked: (p, ""))
+        for picker in window.findChildren(mw.FilePicker):
+            picker._browse()
+        config = window.collect_config()
+        assert config.template_file == template
+        owners: list[StageConfig | CupConfig] = [*config.stages, config.cup]
+        for owner in owners:
+            assert (owner.absolute_file, owner.group_file) == (protocol, protocol)
+        for written in (*_stage_paths(config, config.stages[0]), *_cup_paths(config)):
+            assert Path(written).resolve() == Path(picked).resolve()
+
+
+def test_the_file_dialog_opens_at_the_file_that_is_written(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    opened: list[Path] = []
+
+    def cancelled(_parent: object, _title: str, start: str, _filter: str) -> tuple:
+        opened.append(Path(start))
+        return "", ""
+
+    monkeypatch.setattr(mw.QFileDialog, "getSaveFileName", cancelled)
+    window = mw.MainWindow()
+    window.apply_config(AppConfig(output_dir="site", cup=CupConfig()))
+    picker = window._cup.absolute_file
+    picker._browse()
+    picker.setText("gr.html")
+    picker._browse()
+    assert opened == [tmp_path, tmp_path / "site/gr.html"]
 
 
 def test_log_to_file_checkbox_round_trips() -> None:
