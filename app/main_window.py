@@ -8,6 +8,7 @@ explicit save and on close; each generation archives the raw scraped data for re
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -60,7 +61,7 @@ from app.config import (
 )
 from app.leaderboard_api import StravaAuthError, StravaLeaderboard
 from app.models import RaceInfo
-from app.paths import app_path
+from app.paths import app_path, base_dir, portable_path
 from app.pipeline import GenerationResult, generate
 from app.scoring import CupRule, StageRule
 from app.selenium_driver import SeleniumBrowser
@@ -300,12 +301,19 @@ class FilePicker(QWidget):
 
     Exposes ``text``/``setText`` so it drops in wherever a ``QLineEdit`` held a path.
     ``existing`` chooses an existing file to read (e.g. a template) rather than a save
-    target.
+    target; ``folder`` is where a relative path is looked for.
     """
 
-    def __init__(self, value: str = "", *, existing: bool = False) -> None:
+    def __init__(
+        self,
+        value: str = "",
+        *,
+        existing: bool = False,
+        folder: Callable[[], Path] = base_dir,
+    ) -> None:
         super().__init__()
         self._existing = existing
+        self._folder = folder
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
         self.edit = QLineEdit(value)
@@ -326,9 +334,11 @@ class FilePicker(QWidget):
             if self._existing
             else QFileDialog.getSaveFileName
         )
-        path, _ = dialog(self, "Pick file", str(app_path(self.edit.text())), "*.html")
+        folder, kept = self._folder(), self.edit.text()
+        start = folder / kept if kept else base_dir()
+        path, _ = dialog(self, "Pick file", str(start), "*.html")
         if path:
-            self.edit.setText(path)
+            self.edit.setText(portable_path(path, folder))
 
 
 class _LoginWorker(QThread):
@@ -408,7 +418,9 @@ class _GenerateWorker(QThread):
 class StageTab(QWidget):
     """Editor for one stage's segments, rule, window, columns, and publishing."""
 
-    def __init__(self, stage: StageConfig) -> None:
+    def __init__(
+        self, stage: StageConfig, folder: Callable[[], Path] = base_dir
+    ) -> None:
         super().__init__()
         self.name = QLineEdit(stage.name)
         self.segments = SegmentList(stage.segments)
@@ -424,8 +436,8 @@ class StageTab(QWidget):
         self.section = _section_box(stage.section)
         self.absolute_action = _combo(_ACTIONS, stage.absolute_action.value)
         self.group_action = _combo(_ACTIONS, stage.group_action.value)
-        self.absolute_file = FilePicker(stage.absolute_file)
-        self.group_file = FilePicker(stage.group_file)
+        self.absolute_file = FilePicker(stage.absolute_file, folder=folder)
+        self.group_file = FilePicker(stage.group_file, folder=folder)
         self.race_date = QLineEdit(stage.race_info.date)
         self.race_place = QLineEdit(stage.race_info.place)
         self.weather_label = QLineEdit(stage.race_info.weather_label)
@@ -569,7 +581,7 @@ class StageTab(QWidget):
 class CupPanel(QWidget):
     """Editor for the overall cup: rule, token, columns, files, and publishing."""
 
-    def __init__(self, cup: CupConfig) -> None:
+    def __init__(self, cup: CupConfig, folder: Callable[[], Path] = base_dir) -> None:
         super().__init__()
         outer = QVBoxLayout(self)
         form = _form_layout()
@@ -583,8 +595,8 @@ class CupPanel(QWidget):
         self.section = _section_box(cup.section)
         self.absolute_action = _combo(_ACTIONS, cup.absolute_action.value)
         self.group_action = _combo(_ACTIONS, cup.group_action.value)
-        self.absolute_file = FilePicker(cup.absolute_file)
-        self.group_file = FilePicker(cup.group_file)
+        self.absolute_file = FilePicker(cup.absolute_file, folder=folder)
+        self.group_file = FilePicker(cup.group_file, folder=folder)
         self.race_date = QLineEdit(cup.race_info.date)
         self.race_place = QLineEdit(cup.race_info.place)
         self.weather_label = QLineEdit(cup.race_info.weather_label)
@@ -789,7 +801,7 @@ class MainWindow(QMainWindow):
         # Cup tab: the overall-cup protocol settings.
         cup_tab = QWidget()
         self._cup_layout = QVBoxLayout(cup_tab)
-        self._cup = CupPanel(CupConfig())
+        self._cup = CupPanel(CupConfig(), self._output_folder)
         self._cup_layout.addWidget(self._cup)
         self._cup_layout.addStretch(1)
         self._main_tabs.addTab(cup_tab, "Cup")
@@ -905,6 +917,10 @@ class MainWindow(QMainWindow):
             cup=self._cup.to_config(),
         )
 
+    def _output_folder(self) -> Path:
+        """Where a protocol file named by a relative path is written."""
+        return app_path(self.collect_config().output_dir)
+
     def apply_config(self, config: AppConfig) -> None:
         self._strava_cookies = config.strava_cookies
         self._globals["site_url"].setText(config.site_url)
@@ -932,13 +948,13 @@ class MainWindow(QMainWindow):
         self._cup = self._replace_cup(config.cup)
 
     def _replace_cup(self, cup: CupConfig) -> CupPanel:
-        new_panel = CupPanel(cup)
+        new_panel = CupPanel(cup, self._output_folder)
         self._cup_layout.replaceWidget(self._cup, new_panel)
         self._cup.deleteLater()
         return new_panel
 
     def _add_stage_tab(self, stage: StageConfig, index: int | None = None) -> None:
-        tab = StageTab(stage)
+        tab = StageTab(stage, self._output_folder)
         at = self._tabs.count() if index is None else index
         self._tabs.insertTab(at, tab, stage.name or f"Stage {at + 1}")
         tab.name.textChanged.connect(
