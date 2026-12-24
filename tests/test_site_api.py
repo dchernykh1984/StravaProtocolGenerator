@@ -87,6 +87,13 @@ def test_fetch_participants_bad_json_raises() -> None:
         client.fetch_participants("tok")
 
 
+@pytest.mark.parametrize("answer", [b"{}", b'{"detail": "later"}', b"[]"])
+def test_an_answer_without_the_list_is_no_empty_list(answer) -> None:
+    client, _ = _client(_FakeResp(answer))
+    with pytest.raises(SiteApiError, match="no list of participants"):
+        client.fetch_participants("tok")
+
+
 def test_delete_protocol_connection_error_raises() -> None:
     client, _ = _client(urllib.error.URLError("down"))
     with pytest.raises(SiteApiError, match="Connection error"):
@@ -184,8 +191,8 @@ def test_upload_live_stats_returns_count() -> None:
         http.client.IncompleteRead(b"{"),
     ],
 )
-def test_a_lost_upload_or_delete_is_told_not_raised_raw(tmp_path, lost) -> None:
-    # urllib leaves these unwrapped; _publish keeps only a SiteApiError on its output.
+def test_a_lost_request_is_told_not_raised_raw(tmp_path, lost) -> None:
+    # urllib leaves these unwrapped; a run keeps only a SiteApiError on its output.
     html = tmp_path / "prot.html"
     html.write_text("<p>x</p>", encoding="utf-8")
     client, _ = _client(lost)
@@ -193,6 +200,8 @@ def test_a_lost_upload_or_delete_is_told_not_raised_raw(tmp_path, lost) -> None:
         client.upload_protocol("tok", "absolute", str(html))
     with pytest.raises(SiteApiError, match="Connection error"):
         client.delete_protocol("tok", "absolute")
+    with pytest.raises(SiteApiError, match="Connection error"):
+        client.fetch_participants("tok")
 
 
 def test_a_refusal_whose_answer_is_cut_off_still_names_the_status(tmp_path) -> None:

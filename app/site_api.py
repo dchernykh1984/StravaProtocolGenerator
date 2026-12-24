@@ -68,6 +68,9 @@ class SiteApiClient:
             raise SiteApiError(f"Connection error: {exc.reason}") from exc
         except (json.JSONDecodeError, ValueError) as exc:
             raise SiteApiError(f"Invalid response: {exc}") from exc
+        except (OSError, http.client.HTTPException) as exc:
+            # A timeout, a dropped or a cut answer: urllib leaves them unwrapped.
+            raise SiteApiError(f"Connection error: {exc!r}") from exc
 
     def _post_for_answer(self, url: str, data: bytes, content_type: str) -> bytes:
         """POST like ``_post`` and return the response body."""
@@ -118,6 +121,9 @@ class SiteApiClient:
             + urllib.parse.urlencode({"competition_token": token})
         )
         data = self._read_json(url)
+        # Without the list nobody would stand as registered in what is published.
+        if not isinstance(data, dict) or "participants" not in data:
+            raise SiteApiError("Invalid response: no list of participants")
         return ParticipantsResponse(
             competition_id=int(data.get("competition_id", 0)),
             competition_title=data.get("competition_title", ""),
