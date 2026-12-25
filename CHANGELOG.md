@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.4.2](https://github.com/dchernykh1984/StravaProtocolGenerator/compare/v0.4.1...v0.4.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* **files:** a protocol file or template picked inside the program's folder goes along with a copy of it, so the next event no longer writes over this one's protocols ([8359f9c](https://github.com/dchernykh1984/StravaProtocolGenerator/commit/8359f9c18c0218d9e6838b47989e5d82876e5bcb))
+* **site:** a dropped connection or an answer that does not come while publishing is told beside that protocol, it no longer ends the whole run ([e00cb77](https://github.com/dchernykh1984/StravaProtocolGenerator/commit/e00cb7753964f90337452df2940ac3eb434b0006))
+* **site:** a list of riders the network cut off, or an answer without it, is told and publishes nothing; the local files are still written ([df4a7ae](https://github.com/dchernykh1984/StravaProtocolGenerator/commit/df4a7ae377b96d1d9cc09b84f82bc70f5a9111ed))
+* **site:** a run that did not get the registered riders publishes nothing and says so, it replaced a good protocol with one where nobody was registered ([e107a65](https://github.com/dchernykh1984/StravaProtocolGenerator/commit/e107a653fae6b1727a7371d484407687d0c4e7e5))
+
 ## [0.4.1](https://github.com/dchernykh1984/StravaProtocolGenerator/compare/v0.4.0...v0.4.1) (2026-11-07)
 
 
