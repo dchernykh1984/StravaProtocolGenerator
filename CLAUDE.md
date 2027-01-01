@@ -16,6 +16,8 @@ timing) and StartProtocolMakerPython.
   and no co-author line. `cz check --rev-range origin/main..HEAD` runs on every PR, and
   release-please builds `CHANGELOG.md` from these subjects, so the type matters (`fix`
   and `feat` are released; `chore`/`docs`/`test`/`style`/`refactor` are not).
+- Only the ten newest releases and builds stay: each release deletes the older ones, their
+  tags stay (`keep-ten-builds` in `release-please.yml`).
 - ASCII only in tracked files (`uv.lock` and `CHANGELOG.md` are exempt). A pre-commit
   hook and the `.claude` PostToolUse guard both enforce it. Chat in any language; files
   stay ASCII.
