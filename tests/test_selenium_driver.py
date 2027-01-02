@@ -35,7 +35,7 @@ class _FakeElement:
         self.cleared = False
         self.sent: str | None = None
         self.clicked = False
-        self.displayed = displayed
+        self.displayed: bool | Exception = displayed
         self._on_click = on_click
 
     def clear(self) -> None:
@@ -53,6 +53,8 @@ class _FakeElement:
         return True
 
     def is_displayed(self) -> bool:
+        if isinstance(self.displayed, Exception):
+            raise self.displayed
         return self.displayed
 
 
@@ -152,18 +154,24 @@ class _LoginPollDriver:
 
     def __init__(self, *looks: tuple[str, Any]) -> None:
         self._looks = list(looks)
+        self._looked_at = False
+        self.late_banner: dict[tuple[Any, str], list[_FakeElement]] = {}
 
     def get(self, url: str) -> None:
         pass
 
     def find_elements(self, by: Any, selector: str) -> list[_FakeElement]:
-        return []  # no cookie dialog to dismiss
+        return self.late_banner.get((by, selector), []) if self._looked_at else []
+
+    def execute_script(self, script: str, *args: Any) -> None:
+        return None
 
     @property
     def current_url(self) -> str:
         return self._looks[0][0]
 
     def get_cookies(self) -> list[dict[str, str]]:
+        self._looked_at = True
         jar = (self._looks.pop(0) if len(self._looks) > 1 else self._looks[0])[1]
         if isinstance(jar, Exception):
             raise jar
@@ -238,6 +246,20 @@ def test_manual_login_keeps_another_sites_cookies_from_strava(
     google = ("https://accounts.google.com/signin", [_GOOGLE])
     assert _sign_in(google, google, (_DASHBOARD, [_IN, _GOOGLE])) == [_IN]
     assert strava.asked == [["in"]]
+
+
+# A banner on its way out can also go between being found and being looked at.
+@pytest.mark.parametrize("gone", [False, WebDriverException("stale element")])
+def test_manual_login_accepts_a_banner_that_comes_after_the_page(
+    strava: _FakeStrava, gone: bool | Exception
+) -> None:
+    driver = _LoginPollDriver((_LOGIN, [_OUT]), (_LOGIN, [_OUT]), (_DASHBOARD, [_IN]))
+    dialog = _FakeElement()
+    accept = _FakeElement(on_click=lambda: setattr(dialog, "displayed", gone))
+    driver.late_banner = {_DIALOG: [dialog], _ACCEPT: [accept]}
+    browser = SeleniumBrowser(driver=driver)
+    assert browser.wait_for_manual_login(timeout=5, poll=0.001) == [_IN]
+    assert accept.clicked
 
 
 def test_manual_login_ends_when_the_window_is_closed(strava: _FakeStrava) -> None:

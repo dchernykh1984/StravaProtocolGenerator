@@ -8,6 +8,7 @@ resolves the driver itself (Selenium Manager), so no chromedriver binary is vend
 
 from __future__ import annotations
 
+from contextlib import suppress
 from datetime import datetime
 from pathlib import Path
 from time import monotonic, sleep
@@ -84,6 +85,9 @@ class SeleniumBrowser:
             options.add_argument("--disable-blink-features=AutomationControlled")
             options.add_experimental_option("excludeSwitches", ["enable-automation"])
             options.add_experimental_option("useAutomationExtension", False)
+            # The form shows long before a page's last script is in, and one tracker
+            # that does not answer holds the full load, and the login, for 30 seconds.
+            options.page_load_strategy = "eager"
             driver = webdriver.Chrome(options=options)
         self._driver: Any = driver
         self._wait: Any = WebDriverWait(self._driver, wait_seconds)
@@ -123,11 +127,12 @@ class SeleniumBrowser:
         it comes to, and the cookies it takes are handed back.
         """
         self._driver.get(_LOGIN_URL)
-        self._dismiss_consent()
         deadline = monotonic() + timeout
         signed_out: tuple[str, str] | None = None
         trouble = ""
         while monotonic() < deadline:
+            with suppress(WebDriverException):  # the banner comes after the page does
+                self._dismiss_consent()
             try:
                 page, jar = self._driver.current_url, self._driver.get_cookies()
             except WebDriverException:
