@@ -11,6 +11,7 @@ entry maps cleanly onto a row.
 
 from __future__ import annotations
 
+import http.client
 import json
 import urllib.error
 import urllib.request
@@ -140,6 +141,9 @@ class StravaLeaderboard:
             raise StravaScrapeError(f"HTTP {exc.code}: {exc.reason}") from exc
         except urllib.error.URLError as exc:
             raise StravaScrapeError(f"Connection error: {exc.reason}") from exc
+        except (OSError, http.client.HTTPException) as exc:
+            # A timeout, a dropped or a cut answer: urllib leaves them unwrapped.
+            raise StravaScrapeError(f"Connection error: {exc!r}") from exc
         try:
             return json.loads(body)
         except json.JSONDecodeError as exc:
