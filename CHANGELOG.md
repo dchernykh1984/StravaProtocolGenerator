@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.4.3](https://github.com/dchernykh1984/StravaProtocolGenerator/compare/v0.4.2...v0.4.3) (2027-01-02)
+
+
+### Bug Fixes
+
+* **login:** the manual Strava login does not wait for a page's last script, which one unanswered tracker held for 30 seconds ([79d3109](https://github.com/dchernykh1984/StravaProtocolGenerator/commit/79d31099f4a4f1114a3eafcc5a0d3e945c8f844c))
+* **login:** the manual Strava login ends once Strava takes the session, whether or not it gives a remember-me cookie ([02d051b](https://github.com/dchernykh1984/StravaProtocolGenerator/commit/02d051b491a19cbf280d0fb681ff49c0c09c55dc))
+* **strava:** a dropped connection or an answer that does not come from Strava is told as a connection error, like the site's ([3a327ee](https://github.com/dchernykh1984/StravaProtocolGenerator/commit/3a327ee2990e2620cdbfa8a5fde4c9c2e8d3330f))
+
 ## [0.4.2](https://github.com/dchernykh1984/StravaProtocolGenerator/compare/v0.4.1...v0.4.2) (2026-12-25)
 
 
