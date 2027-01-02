@@ -24,6 +24,8 @@ Opener = Callable[..., Any]
 
 _BASE = "https://www.strava.com"
 _ENDPOINT = _BASE + "/frontend/segments/{segment_id}/leaderboard"
+# The athlete's own activity list: JSON when signed in, a 401 when not.
+_OWN_ACTIVITIES = _BASE + "/athlete/training_activities?page=1"
 _USER_AGENT = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
@@ -106,6 +108,17 @@ class StravaLeaderboard:
         data = self._fetch(self._url(segment_id, page, date_range, gender, filter_type))
         entries = data.get("leaderboard") or []
         return [_row(e) for e in entries], int(data.get("totalCount", len(entries)))
+
+    def signed_in(self) -> bool:
+        """Whether the cookies are a signed-in session, which the boards need.
+
+        Raises ``StravaScrapeError`` when Strava gives no answer.
+        """
+        try:
+            self._fetch(_OWN_ACTIVITIES)
+        except StravaAuthError:
+            return False
+        return True
 
     @staticmethod
     def _url(

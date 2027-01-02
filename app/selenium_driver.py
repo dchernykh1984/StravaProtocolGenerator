@@ -19,7 +19,10 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.support import expected_conditions as ec
 from selenium.webdriver.support.wait import WebDriverWait
 
+from app.leaderboard_api import StravaLeaderboard, StravaScrapeError
+
 _LOGIN_URL = "https://www.strava.com/login"
+_SESSION_COOKIE = "_strava4_session"
 _RESULTS = (By.XPATH, "//div[@id='results']/table")
 _NEXT_PAGE = (By.XPATH, "//li[@class='next_page']")
 _PAGE_SETTLE_SECONDS = 5
@@ -114,21 +117,35 @@ class SeleniumBrowser:
         """Open the login page and wait for the user to sign in by hand; return cookies.
 
         Automating the credential entry trips Strava's login reCAPTCHA, so the human
-        signs in in the launched window. We poll for the durable "remember me" login
-        cookie (which lasts weeks with the box ticked) and hand the whole jar back.
+        signs in in the launched window. No cookie says that they are done: the
+        "remember me" one may never come, even with its box ticked. So Strava itself is
+        asked whether the window's cookies are signed in, once for each page and session
+        it comes to, and the cookies it takes are handed back.
         """
         self._driver.get(_LOGIN_URL)
         self._dismiss_consent()
         deadline = monotonic() + timeout
+        signed_out: tuple[str, str] | None = None
+        trouble = ""
         while monotonic() < deadline:
             try:
-                jar = self._driver.get_cookies()
+                page, jar = self._driver.current_url, self._driver.get_cookies()
             except WebDriverException:
                 break  # the window was closed
-            if any("remember" in cookie["name"] for cookie in jar):
-                return list(jar)
+            # A Google sign-in's page has Google's cookies: none of Strava's business.
+            jar = [c for c in jar if "strava.com" in c.get("domain", "")]
+            session = next(
+                (c["value"] for c in jar if c["name"] == _SESSION_COOKIE), None
+            )
+            if session is not None and (page, session) != signed_out:
+                try:
+                    if StravaLeaderboard(jar).signed_in():
+                        return jar
+                    signed_out, trouble = (page, session), ""
+                except StravaScrapeError as exc:  # asked again on the next turn
+                    trouble = f" (no answer from Strava: {exc})"
             sleep(poll)
-        raise TimeoutError("timed out waiting for a manual Strava login")
+        raise TimeoutError(f"timed out waiting for a manual Strava login{trouble}")
 
     def _dump_diagnostics(self) -> None:
         """Save the page HTML and a screenshot so a login failure can be diagnosed.

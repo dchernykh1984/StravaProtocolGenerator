@@ -15,6 +15,8 @@ import pytest
 from selenium.common.exceptions import WebDriverException
 from selenium.webdriver.common.by import By
 
+from app import selenium_driver
+from app.leaderboard_api import StravaScrapeError
 from app.selenium_driver import SeleniumBrowser
 
 _DIALOG = (By.ID, "CybotCookiebotDialog")
@@ -137,12 +139,19 @@ def test_login_failure_saves_page_source_and_screenshot(tmp_path) -> None:
     assert "FAKE PAGE" in htmls[0].read_text(encoding="utf-8")
 
 
-class _LoginPollDriver:
-    """Fake driver whose cookies gain a 'remember' cookie after a few polls."""
+_LOGIN = "https://www.strava.com/login"
+_DASHBOARD = "https://www.strava.com/dashboard"
+_OUT = {"name": "_strava4_session", "value": "out", "domain": ".strava.com"}
+_IN = {"name": "_strava4_session", "value": "in", "domain": ".strava.com"}
+_REMEMBER = {"name": "strava_remember_token", "value": "t", "domain": ".strava.com"}
+_GOOGLE = {"name": "SID", "value": "g", "domain": ".google.com"}
 
-    def __init__(self, appears_after: int) -> None:
-        self._appears_after = appears_after
-        self._polls = 0
+
+class _LoginPollDriver:
+    """Fake driver that shows one (page, cookies) after another, then stays."""
+
+    def __init__(self, *looks: tuple[str, Any]) -> None:
+        self._looks = list(looks)
 
     def get(self, url: str) -> None:
         pass
@@ -150,20 +159,87 @@ class _LoginPollDriver:
     def find_elements(self, by: Any, selector: str) -> list[_FakeElement]:
         return []  # no cookie dialog to dismiss
 
+    @property
+    def current_url(self) -> str:
+        return self._looks[0][0]
+
     def get_cookies(self) -> list[dict[str, str]]:
-        self._polls += 1
-        if self._polls >= self._appears_after:
-            return [{"name": "strava_remember_token", "value": "tok"}]
-        return [{"name": "_strava4_session", "value": "sess"}]
+        jar = (self._looks.pop(0) if len(self._looks) > 1 else self._looks[0])[1]
+        if isinstance(jar, Exception):
+            raise jar
+        return jar
 
 
-def test_wait_for_manual_login_returns_cookies_once_signed_in() -> None:
-    browser = SeleniumBrowser(driver=_LoginPollDriver(appears_after=3))
-    cookies = browser.wait_for_manual_login(timeout=5, poll=0.01)
-    assert {c["name"] for c in cookies} == {"strava_remember_token"}
+class _FakeStrava:
+    """Takes the session "in" for signed in, after ``silent`` unanswered requests."""
+
+    def __init__(self) -> None:
+        self.asked: list[list[str]] = []
+        self.silent = 0
+
+    def __call__(self, cookies: list[dict[str, Any]]) -> _FakeStrava:
+        self._cookies = cookies
+        return self
+
+    def signed_in(self) -> bool:
+        self.asked.append([c["value"] for c in self._cookies])
+        if len(self.asked) <= self.silent:
+            raise StravaScrapeError("Connection error: down")
+        return _IN in self._cookies
 
 
-def test_wait_for_manual_login_times_out_without_a_session() -> None:
-    browser = SeleniumBrowser(driver=_LoginPollDriver(appears_after=9999))
+@pytest.fixture
+def strava(monkeypatch: pytest.MonkeyPatch) -> _FakeStrava:
+    fake = _FakeStrava()
+    monkeypatch.setattr(selenium_driver, "StravaLeaderboard", fake)
+    return fake
+
+
+def _sign_in(*looks: tuple[str, Any], timeout: float = 5) -> list[dict[str, Any]]:
+    browser = SeleniumBrowser(driver=_LoginPollDriver(*looks))
+    return browser.wait_for_manual_login(timeout=timeout, poll=0.001)
+
+
+# Strava gave no "remember me" cookie on 2027-01-02, though its box was ticked:
+# waiting for one left the window open, signed in, until the timeout.
+@pytest.mark.parametrize("remember", [[], [_REMEMBER]])
+def test_manual_login_ends_once_strava_takes_the_session(
+    strava: _FakeStrava, remember: list[dict[str, str]]
+) -> None:
+    jar = [_IN, *remember]
+    assert _sign_in((_LOGIN, [_OUT]), (_LOGIN, [_OUT]), (_DASHBOARD, jar)) == jar
+    assert [asked[0] for asked in strava.asked] == ["out", "in"]  # once for each
+
+
+def test_manual_login_times_out_without_a_signed_in_session(
+    strava: _FakeStrava,
+) -> None:
+    with pytest.raises(TimeoutError, match=r"manual Strava login$"):
+        _sign_in((_LOGIN, [_OUT]), timeout=0.05)
+    assert strava.asked == [["out"]]
+
+
+def test_manual_login_asks_again_when_strava_does_not_answer(
+    strava: _FakeStrava,
+) -> None:
+    strava.silent = 2
+    assert _sign_in((_DASHBOARD, [_IN])) == [_IN]
+
+
+def test_manual_login_says_so_when_strava_never_answered(strava: _FakeStrava) -> None:
+    strava.silent = 10**6
+    with pytest.raises(TimeoutError, match="no answer from Strava: Connection error"):
+        _sign_in((_DASHBOARD, [_IN]), timeout=0.05)
+
+
+def test_manual_login_keeps_another_sites_cookies_from_strava(
+    strava: _FakeStrava,
+) -> None:
+    google = ("https://accounts.google.com/signin", [_GOOGLE])
+    assert _sign_in(google, google, (_DASHBOARD, [_IN, _GOOGLE])) == [_IN]
+    assert strava.asked == [["in"]]
+
+
+def test_manual_login_ends_when_the_window_is_closed(strava: _FakeStrava) -> None:
     with pytest.raises(TimeoutError):
-        browser.wait_for_manual_login(timeout=0.05, poll=0.01)
+        _sign_in((_LOGIN, [_OUT]), (_LOGIN, WebDriverException("no such window")))

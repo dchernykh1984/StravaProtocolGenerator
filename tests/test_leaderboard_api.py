@@ -209,3 +209,21 @@ def test_dropped_answer_raises_scrape_error(dropped: Exception) -> None:
     board = StravaLeaderboard([], opener=_Opener(dropped))
     with pytest.raises(StravaScrapeError, match="Connection error"):
         board.page("1", 1)
+
+
+def test_signed_in_asks_for_the_athletes_own_activities() -> None:
+    opener = _Opener('{"models": [], "total": 0}')
+    board = StravaLeaderboard([{"name": "s", "value": "tok"}], opener=opener)
+    assert board.signed_in()
+    assert opener.requests[0].full_url.endswith("/athlete/training_activities?page=1")
+    assert opener.requests[0].get_header("Cookie") == "s=tok"
+
+
+def test_signed_in_is_false_when_strava_turns_the_session_away() -> None:
+    assert not StravaLeaderboard([], opener=_Opener(_http_error(401))).signed_in()
+
+
+def test_signed_in_raises_when_strava_does_not_answer() -> None:
+    board = StravaLeaderboard([], opener=_Opener(urllib.error.URLError("down")))
+    with pytest.raises(StravaScrapeError):
+        board.signed_in()
