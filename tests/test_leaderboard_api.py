@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import email.message
+import http.client
 import json
 import urllib.error
 from typing import Any
@@ -194,3 +195,17 @@ def test_opt_float_coerces_and_rejects_bad_values() -> None:
     assert _opt_float("nope") is None
     assert _opt_float("3.5") == 3.5
     assert _opt_float(4) == 4.0
+
+
+@pytest.mark.parametrize(
+    "dropped",
+    [
+        TimeoutError("timed out"),
+        http.client.RemoteDisconnected("closed without an answer"),
+        http.client.IncompleteRead(b"{"),
+    ],
+)
+def test_dropped_answer_raises_scrape_error(dropped: Exception) -> None:
+    board = StravaLeaderboard([], opener=_Opener(dropped))
+    with pytest.raises(StravaScrapeError, match="Connection error"):
+        board.page("1", 1)
